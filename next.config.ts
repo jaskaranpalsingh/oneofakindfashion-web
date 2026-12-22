@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
-const apiBaseUrl =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000";
+const apiBaseUrl = (
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "https://api.oneofakindfashion.ca"
+).replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   // Separate cache when admin runs on :3002 alongside frontend on :3000
@@ -29,6 +30,11 @@ const nextConfig: NextConfig = {
         protocol: "http",
         hostname: "127.0.0.1",
         port: "4000",
+        pathname: "/uploads/**",
+      },
+      {
+        protocol: "https",
+        hostname: "api.oneofakindfashion.ca",
         pathname: "/uploads/**",
       },
     ],

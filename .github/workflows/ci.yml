@@ -33,7 +33,7 @@ jobs:
       - name: Build
         run: npm run build
         env:
-          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+          NEXT_PUBLIC_API_BASE_URL: https://api.oneofakindfashion.ca
 
   deploy:
     name: Deploy to server
@@ -75,7 +75,32 @@ jobs:
             cd "$REPO_DIR"
             git checkout main
             git pull --ff-only origin main
-            npm ci
+
+            # Next.js embeds NEXT_PUBLIC_API_BASE_URL during the build.
+            # Set the production API address in .env so a leftover localhost value is not used.
+            node <<'NODE'
+            const fs = require('fs');
+            const file = '.env';
+            const apiUrl = 'https://api.oneofakindfashion.ca';
+            let content = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+            for (const key of ['NEXT_PUBLIC_API_BASE_URL', 'API_BASE_URL']) {
+              const line = key + '=' + apiUrl;
+              const pattern = new RegExp('^' + key + '=.*$', 'm');
+              if (pattern.test(content)) {
+                content = content.replace(pattern, () => line);
+              } else {
+                if (content && !content.endsWith('\n')) content += '\n';
+                content += line + '\n';
+              }
+            }
+            fs.writeFileSync(file, content);
+            console.log('Set backend URL to ' + apiUrl);
+            NODE
+
+            export NEXT_PUBLIC_API_BASE_URL=https://api.oneofakindfashion.ca
+            export API_BASE_URL=https://api.oneofakindfashion.ca
+
+            npm ci --include=dev
             npm run build
 
             if command -v pm2 >/dev/null 2>&1; then
