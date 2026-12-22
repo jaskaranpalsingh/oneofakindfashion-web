@@ -101,29 +101,33 @@ jobs:
             export API_BASE_URL=https://api.oneofakindfashion.ca
 
             npm ci --include=dev
-            npm run build
 
-            if command -v pm2 >/dev/null 2>&1; then
-              node <<'NODE'
-            const { execSync } = require('child_process');
-            const dir = process.cwd().replace(/\/$/, '');
-            let list = [];
-            try {
-              list = JSON.parse(execSync('pm2 jlist', { encoding: 'utf8' }));
-            } catch {
-              list = [];
-            }
-            const matches = list.filter((processInfo) => {
-              const cwd = String((processInfo.pm2_env && processInfo.pm2_env.pm_cwd) || '').replace(/\/$/, '');
-              return cwd === dir || cwd.startsWith(dir + '/');
-            });
-            if (matches.length === 0) {
-              console.log('No PM2 process is running from ' + dir + '. The updated code is built, but the running process was not restarted.');
-            }
-            for (const processInfo of matches) {
-              execSync('pm2 restart ' + processInfo.pm_id + ' --update-env', { stdio: 'inherit' });
-            }
-            NODE
-            else
-              echo "PM2 is not installed. The updated code is built, but the running process was not restarted."
+            # Build into a separate folder so the running site keeps its current .next files.
+            rm -rf .next-build
+            NEXT_DIST_DIR=.next-build npm run build
+
+            if [ ! -f .next-build/BUILD_ID ]; then
+              echo "The production build did not finish"
+              exit 1
             fi
+
+            pm2 stop 1 || true
+            rm -rf .next.previous
+            if [ -d .next ]; then
+              mv .next .next.previous
+            fi
+            mv .next-build .next
+
+            if ! pm2 restart 1 --update-env; then
+              echo "Restart failed. Restoring the previous build."
+              rm -rf .next
+              if [ -d .next.previous ]; then
+                mv .next.previous .next
+              fi
+              pm2 restart 1 --update-env || true
+              exit 1
+            fi
+
+            rm -rf .next.previous
+            pm2 save
+            pm2 list
