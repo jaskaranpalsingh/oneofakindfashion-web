@@ -34,3 +34,71 @@ jobs:
         run: npm run build
         env:
           NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+
+  deploy:
+    name: Deploy to server
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          port: ${{ secrets.SSH_PORT }}
+          script_stop: true
+          script: |
+            set -eu
+            cd /var/www
+
+            REPO_DIR=""
+            for dir in /var/www/* /var/www/*/*; do
+              [ -d "$dir/.git" ] || continue
+              remote="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
+              case "$remote" in
+                *oneofakindfashion-web|*oneofakindfashion-web.git)
+                  REPO_DIR="$dir"
+                  ;;
+              esac
+            done
+
+            if [ -z "$REPO_DIR" ]; then
+              echo "The oneofakindfashion-web repository was not found under /var/www"
+              ls -la /var/www
+              exit 1
+            fi
+
+            echo "Deploying $REPO_DIR"
+            cd "$REPO_DIR"
+            git checkout main
+            git pull --ff-only origin main
+            npm ci
+            npm run build
+
+            if command -v pm2 >/dev/null 2>&1; then
+              node <<'NODE'
+            const { execSync } = require('child_process');
+            const dir = process.cwd().replace(/\/$/, '');
+            let list = [];
+            try {
+              list = JSON.parse(execSync('pm2 jlist', { encoding: 'utf8' }));
+            } catch {
+              list = [];
+            }
+            const matches = list.filter((processInfo) => {
+              const cwd = String((processInfo.pm2_env && processInfo.pm2_env.pm_cwd) || '').replace(/\/$/, '');
+              return cwd === dir || cwd.startsWith(dir + '/');
+            });
+            if (matches.length === 0) {
+              console.log('No PM2 process is running from ' + dir + '. The updated code is built, but the running process was not restarted.');
+            }
+            for (const processInfo of matches) {
+              execSync('pm2 restart ' + processInfo.pm_id + ' --update-env', { stdio: 'inherit' });
+            }
+            NODE
+            else
+              echo "PM2 is not installed. The updated code is built, but the running process was not restarted."
+            fi
